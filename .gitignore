@@ -12,8 +12,16 @@ __pycache__/
 # Testing
 .pytest_cache/
 
-# Data / Vector DB
+# Data / Vector DB  
 data/chromadb_storage/
+data/*
 
 # OS
 .DS_Store
+
+# personal command line tools
+interest_tools.txt
+
+# vscode
+.vscode
+
