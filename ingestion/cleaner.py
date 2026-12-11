@@ -2,11 +2,17 @@ import re
 import unicodedata
 from typing import List, Dict, Any
 
+
 class TextCleaner:
     """
-    Clean and normalize extracted text.
+    Clean and normalize extracted text while preserving Markdown structural elements.
     Handles whitespace, newline normalizations, and Arabic/Persian character variants.
     """
+
+    MARKDOWN_LINE_PATTERN = re.compile(
+        r"^\s*(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|\||```|~~~)"
+    )
+
     def clean(self, text: str) -> str:
         if not text:
             return ""
@@ -17,7 +23,7 @@ class TextCleaner:
         text = self.normalize_spaces(text)
         text = self.fix_line_breaks(text)
         text = self.normalize_blank_lines(text)
-        
+
         return text.strip()
 
     def normalize_unicode(self, text: str) -> str:
@@ -25,13 +31,14 @@ class TextCleaner:
 
     def remove_control_characters(self, text: str) -> str:
         cleaned_chars = [
-            char for char in text 
-            if not unicodedata.category(char).startswith("C") or char in ("\n", "\t", "\r")
+            char
+            for char in text
+            if not unicodedata.category(char).startswith("C")
+            or char in ("\n", "\t", "\r")
         ]
         return "".join(cleaned_chars)
 
     def normalize_persian_characters(self, text: str) -> str:
-        # Crucial for text embedding quality: normalizing Arabic/Persian letters
         replacements = {
             "ي": "ی",
             "ى": "ی",
@@ -41,9 +48,9 @@ class TextCleaner:
         }
         for old_char, new_char in replacements.items():
             text = text.replace(old_char, new_char)
-            
-        # ZWNJ (Zero-width non-joiner) preservation for Persian half-spaces
-        text = text.replace("\u200c", "\u200c")
+
+        # Normalize repeated ZWNJ characters and surrounding spaces
+        text = re.sub(r"[ ]*\u200c+[ ]*", "\u200c", text)
         return text
 
     def normalize_spaces(self, text: str) -> str:
@@ -54,14 +61,40 @@ class TextCleaner:
         return text
 
     def fix_line_breaks(self, text: str) -> str:
-        # Fix words broken by a hyphen (English standard)
+        # Join words broken by a line-end hyphen
         text = re.sub(r"(?<=\w)-\n(?=\w)", "", text)
-        # Fix single newlines inside paragraphs
-        text = re.sub(r"(?<!\n)\n(?!\n)", " ", text)
-        return text
+
+        # Merge wrapped lines inside plain paragraphs while preserving Markdown structures
+        lines = text.split("\n")
+        merged_lines: List[str] = []
+        in_code_block = False
+
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("```") or stripped.startswith("~~~"):
+                in_code_block = not in_code_block
+                merged_lines.append(line)
+                continue
+
+            if in_code_block or not stripped:
+                merged_lines.append(line)
+                continue
+
+            if (
+                merged_lines
+                and merged_lines[-1].strip()
+                and not self.MARKDOWN_LINE_PATTERN.match(line)
+                and not self.MARKDOWN_LINE_PATTERN.match(merged_lines[-1])
+            ):
+                merged_lines[-1] = f"{merged_lines[-1].rstrip()} {stripped}"
+            else:
+                merged_lines.append(line)
+
+        return "\n".join(merged_lines)
 
     def normalize_blank_lines(self, text: str) -> str:
         return re.sub(r"\n{3,}", "\n\n", text)
+
 
 def clean_pages(pages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     cleaner = TextCleaner()
@@ -75,10 +108,3 @@ def clean_pages(pages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         cleaned_pages.append(cleaned_page)
 
     return cleaned_pages
-
-if __name__ == "__main__":
-    # Test execution
-    sample_text = "This is a   test text.\nIt contains\nwrong line breaks and Arabic letters like ي and ك."
-    cleaner = TextCleaner()
-    print(f"Original:\n{sample_text}\n")
-    print(f"Cleaned:\n{cleaner.clean(sample_text)}")
