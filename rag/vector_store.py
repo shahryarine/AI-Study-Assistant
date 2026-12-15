@@ -1,6 +1,8 @@
 import os
+from typing import Any, Dict, List, Optional
+
 import chromadb
-from typing import List, Dict, Any, Optional
+from chromadb.config import Settings
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -20,6 +22,7 @@ class VectorStore:
         persist_directory: Optional[str] = None,
         collection_name: Optional[str] = None,
     ):
+        """Initialize persistent ChromaDB storage with outbound telemetry disabled."""
         self.persist_directory = (
             persist_directory
             or os.getenv("CHROMA_DB_PATH", "").strip()
@@ -31,16 +34,19 @@ class VectorStore:
             or self.DEFAULT_COLLECTION_NAME
         )
 
-        self.client = chromadb.PersistentClient(path=self.persist_directory)
+        # Disable anonymized telemetry to avoid external network calls during local runs
+        chroma_settings = Settings(anonymized_telemetry=False)
+        self.client = chromadb.PersistentClient(
+            path=self.persist_directory,
+            settings=chroma_settings,
+        )
         self.collection = self.client.get_or_create_collection(
             name=self.collection_name,
             metadata={"hnsw:space": "cosine"},
         )
 
     def document_exists(self, filename: str) -> bool:
-        """
-        Check whether at least one chunk from the given filename is already indexed.
-        """
+        """Check whether at least one chunk from the given filename is already indexed."""
         if not filename or not filename.strip():
             return False
 
@@ -54,7 +60,7 @@ class VectorStore:
     def delete_document(self, filename: str) -> int:
         """
         Delete all indexed chunks associated with a specific filename.
-        Returns the number of deleted chunks.
+        Returns the total number of deleted chunks.
         """
         if not filename or not filename.strip():
             return 0
@@ -73,9 +79,7 @@ class VectorStore:
         documents: List[Dict[str, Any]],
         embeddings: List[List[float]],
     ) -> None:
-        """
-        Upsert documents into ChromaDB using deterministic chunk IDs.
-        """
+        """Upsert document chunks and their vector embeddings into ChromaDB."""
         if len(documents) != len(embeddings):
             raise ValueError(
                 "Dimension mismatch: Number of documents must match number of embeddings."
@@ -107,9 +111,7 @@ class VectorStore:
         top_k: int = 5,
         where: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """
-        Execute a nearest-neighbor vector search with optional metadata filtering.
-        """
+        """Execute a nearest-neighbor cosine search with optional metadata filtering."""
         if top_k <= 0:
             raise ValueError("top_k must be strictly positive.")
 
@@ -128,7 +130,5 @@ class VectorStore:
         return self.collection.query(**query_kwargs)
 
     def count(self) -> int:
-        """
-        Return the total number of chunks currently indexed in the collection.
-        """
+        """Return the total number of chunks currently indexed in the collection."""
         return self.collection.count()

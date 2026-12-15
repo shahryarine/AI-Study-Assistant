@@ -1,6 +1,7 @@
 import os
-import torch
 from typing import List, Optional
+
+import torch
 from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer
 
@@ -9,13 +10,19 @@ load_dotenv()
 
 class Embedder:
     """
-    A memory-efficient wrapper for SentenceTransformer embedding models.
-    Handles device allocation (CPU/GPU) and batch processing to prevent OOM errors.
+    Memory-efficient wrapper around SentenceTransformer embedding models.
+    Automatically selects the best available hardware device (CUDA, MPS, or CPU)
+    and processes texts in configurable batches to prevent out-of-memory errors.
     """
 
-    DEFAULT_MODEL = "BAAI/bge-m3"
+    # Lightweight multilingual model (~470 MB) supporting both Persian and English
+    DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
     def __init__(self, model_name: Optional[str] = None):
+        """
+        Initialize the embedding model from an explicit argument, environment variable,
+        or the lightweight multilingual default.
+        """
         resolved_model = (
             model_name
             or os.getenv("EMBEDDING_MODEL", "").strip()
@@ -23,9 +30,21 @@ class Embedder:
         )
         self.model_name = resolved_model
         self.device = self._detect_device()
-        self.model = SentenceTransformer(self.model_name, device=self.device)
+
+        # Load strictly from local cache when HF_HUB_OFFLINE is enabled
+        local_files_only = os.getenv("HF_HUB_OFFLINE", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        self.model = SentenceTransformer(
+            self.model_name,
+            device=self.device,
+            local_files_only=local_files_only,
+        )
 
     def _detect_device(self) -> str:
+        """Detect the optimal compute device available on the host machine."""
         if torch.cuda.is_available():
             return "cuda"
         if torch.backends.mps.is_available():
@@ -33,6 +52,7 @@ class Embedder:
         return "cpu"
 
     def embed_text(self, text: str) -> List[float]:
+        """Generate a normalized dense vector embedding for a single query string."""
         if not text or not text.strip():
             raise ValueError("Input text cannot be empty or solely whitespace.")
 
@@ -44,6 +64,7 @@ class Embedder:
         return embedding.tolist()
 
     def embed_texts(self, texts: List[str], batch_size: int = 32) -> List[List[float]]:
+        """Generate normalized dense vector embeddings for a batch of text chunks."""
         if not texts:
             return []
 
