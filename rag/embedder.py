@@ -1,41 +1,16 @@
 import os
-import sys
-import types
 from typing import List, Optional
 
-# Restrict OpenMP/MKL thread pools and TorchDynamo before importing torch
+# Limit OpenMP/MKL thread pools before importing torch to reduce Windows memory overhead
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-os.environ.setdefault("TORCH_COMPILE_DISABLE", "1")
-os.environ.setdefault("TORCHDYNAMO_DISABLE", "1")
 
 import torch
 from dotenv import load_dotenv
+from sentence_transformers import SentenceTransformer
 
 load_dotenv()
-
-# Kept at module scope so unit tests can monkeypatch `rag.embedder.SentenceTransformer`
-SentenceTransformer = None
-
-
-def _disable_torch_dynamo_import() -> None:
-    """Stub torch._dynamo so transformers does not import torch._inductor on CPU."""
-    if "torch._dynamo" in sys.modules:
-        return
-
-    dynamo_stub = types.ModuleType("torch._dynamo")
-    dynamo_stub.assume_constant_result = lambda fn: fn
-    dynamo_stub.disable = (
-        lambda fn=None, *args, **kwargs: fn if callable(fn) else (lambda f: f)
-    )
-    dynamo_stub.is_compiling = lambda: False
-    dynamo_stub.config = types.SimpleNamespace(
-        cache_size_limit=8,
-        suppress_errors=True,
-    )
-    sys.modules["torch._dynamo"] = dynamo_stub
-    setattr(torch, "_dynamo", dynamo_stub)
 
 
 class Embedder:
@@ -53,17 +28,7 @@ class Embedder:
         Initialize the embedding model from an explicit argument, environment variable,
         or the lightweight multilingual default.
         """
-        global SentenceTransformer
-
         torch.set_num_threads(1)
-
-        if SentenceTransformer is None:
-            _disable_torch_dynamo_import()
-            from sentence_transformers import (
-                SentenceTransformer as _SentenceTransformer,
-            )
-
-            SentenceTransformer = _SentenceTransformer
 
         resolved_model = (
             model_name
