@@ -1,4 +1,3 @@
-
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,7 +13,8 @@ def client():
         api_key="test-key",
         base_url="https://example.com",
         timeout=10,
-        temperature=0.0
+        temperature=0.0,
+        max_retries=0,
     )
 
 
@@ -96,6 +96,37 @@ def test_server_error(client, monkeypatch):
 
     with pytest.raises(RuntimeError, match="server error"):
         client.generate("System", "User")
+
+
+def test_forbidden_vpn_error(client, monkeypatch):
+    response = mock_response({}, status_code=403)
+
+    monkeypatch.setattr(
+        "rag.generator.requests.post",
+        MagicMock(return_value=response)
+    )
+
+    with pytest.raises(RuntimeError, match="403 Forbidden"):
+        client.generate("System", "User")
+
+
+def test_retries_on_transient_connection_error(monkeypatch):
+    retry_client = OpenRouterClient(
+        model="test-model",
+        api_key="test-key",
+        max_retries=1,
+        retry_delay=0.0,
+    )
+    success_response = mock_response({
+        "choices": [{"message": {"content": "Recovered answer"}}]
+    })
+    post = MagicMock(side_effect=[requests.ConnectionError(), success_response])
+    monkeypatch.setattr("rag.generator.requests.post", post)
+
+    result = retry_client.generate("System", "User")
+
+    assert result == "Recovered answer"
+    assert post.call_count == 2
 
 
 def test_invalid_json_response(client, monkeypatch):
