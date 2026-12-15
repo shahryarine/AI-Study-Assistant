@@ -21,17 +21,20 @@ logger = logging.getLogger(__name__)
 @st.cache_resource(show_spinner="Initializing AI Infrastructure...")
 def load_core_components():
     """Instantiate and cache heavyweight RAG pipeline and engine dependencies."""
-    from rag.chunker import TextChunker
-    from rag.context import ContextBuilder
-    from rag.embedder import Embedder
-    from rag.engine import AnswerEngine
-    from rag.generator import OpenRouterClient
-    from rag.pipeline import Pipeline
-    from rag.retriever import Retriever
-    from rag.vector_store import VectorStore
-
     try:
+        # Load Embedder before importing chromadb/onnxruntime to minimize peak virtual memory commit
+        from rag.embedder import Embedder
+
         embedder = Embedder()
+
+        from rag.chunker import TextChunker
+        from rag.context import ContextBuilder
+        from rag.engine import AnswerEngine
+        from rag.generator import OpenRouterClient
+        from rag.pipeline import Pipeline
+        from rag.retriever import Retriever
+        from rag.vector_store import VectorStore
+
         vector_store = VectorStore()
         retriever = Retriever(embedder=embedder, vector_store=vector_store)
         context_builder = ContextBuilder(max_chunks=retriever.default_top_k)

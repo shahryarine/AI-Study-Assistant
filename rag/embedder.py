@@ -1,4 +1,10 @@
 import os
+
+# Limit OpenMP/MKL thread pools before importing torch to reduce Windows virtual memory commit
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 from typing import List, Optional
 
 import torch
@@ -23,6 +29,8 @@ class Embedder:
         Initialize the embedding model from an explicit argument, environment variable,
         or the lightweight multilingual default.
         """
+        torch.set_num_threads(1)
+
         resolved_model = (
             model_name
             or os.getenv("EMBEDDING_MODEL", "").strip()
