@@ -1,12 +1,16 @@
+import logging
 import os
 import sys
-import logging
+
 import streamlit as st
 from dotenv import load_dotenv
 
 load_dotenv()
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Ensure project root has top import priority when run via `streamlit run app/main.py`
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 from app.ui_utils import attach_ui_logger, detach_ui_logger, handle_ui_error
 
@@ -16,14 +20,15 @@ logger = logging.getLogger(__name__)
 
 @st.cache_resource(show_spinner="Initializing AI Infrastructure...")
 def load_core_components():
-    from rag.embedder import Embedder
-    from rag.vector_store import VectorStore
-    from rag.retriever import Retriever
-    from rag.generator import OpenRouterClient
-    from rag.context import ContextBuilder
-    from rag.engine import AnswerEngine
-    from rag.pipeline import Pipeline
+    """Instantiate and cache heavyweight RAG pipeline and engine dependencies."""
     from rag.chunker import TextChunker
+    from rag.context import ContextBuilder
+    from rag.embedder import Embedder
+    from rag.engine import AnswerEngine
+    from rag.generator import OpenRouterClient
+    from rag.pipeline import Pipeline
+    from rag.retriever import Retriever
+    from rag.vector_store import VectorStore
 
     try:
         embedder = Embedder()
@@ -46,12 +51,13 @@ def load_core_components():
 
         return pipeline, engine, vector_store
     except Exception as error:
-        st.error("Critical System Failure: Unable to load AI backend.")
-        logger.critical(f"Initialization Error: {error}")
+        st.error(f"Critical System Failure: {error}")
+        logger.exception("Initialization Error")
         st.stop()
 
 
-def init_session_state():
+def init_session_state() -> None:
+    """Initialize required Streamlit session state keys."""
     if "chat_history" not in st.session_state:
         st.session_state.chat_history = []
     if "current_file" not in st.session_state:
@@ -59,6 +65,7 @@ def init_session_state():
 
 
 def _index_uploaded_file(pipeline, uploaded_file, overwrite: bool = True) -> None:
+    """Save the uploaded file temporarily and run the ingestion pipeline."""
     file_name = uploaded_file.name
     with st.status("Processing Document...", expanded=True) as status:
         ui_handler = attach_ui_logger(status)
@@ -84,7 +91,8 @@ def _index_uploaded_file(pipeline, uploaded_file, overwrite: bool = True) -> Non
             detach_ui_logger(ui_handler)
 
 
-def main():
+def main() -> None:
+    """Render the main Streamlit interface and handle document Q&A interactions."""
     init_session_state()
     pipeline, engine, vector_store = load_core_components()
 
@@ -133,10 +141,7 @@ def main():
             st.markdown(prompt)
 
         where_filter = None
-        if (
-            search_scope == "Current file only"
-            and st.session_state.current_file
-        ):
+        if search_scope == "Current file only" and st.session_state.current_file:
             where_filter = {"filename": st.session_state.current_file}
 
         with st.chat_message("assistant"):
@@ -169,5 +174,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as fatal_error:
-        st.error("A fatal application error occurred. Please restart.")
-        logger.critical(f"App Crash: {fatal_error}")
+        st.error(f"A fatal application error occurred: {fatal_error}")
+        logger.exception("App Crash")
